@@ -8,19 +8,25 @@ use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Environment;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\BuildTask;
+use SilverStripe\PolyExecution\PolyOutput;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
 use SilverStripe\ORM\Connect\MySQLDatabase;
 use SilverStripe\ORM\DB;
 use SilverStripe\Versioned\Versioned;
 
 class MoveTablesFromOldToNewDatabase extends BuildTask
 {
-    protected $title = 'Move Tables From Old To New Database';
+    protected string $title = 'Move Tables From Old To New Database';
 
-    protected $description = 'Move tables from old database to new database';
+    protected static string $description = 'Move tables from old database to new database';
 
-    private static $segment = 'move-tables-from-old-to-new-database';
+    protected static string $commandName = 'move-tables-from-old-to-new-database';
 
-    protected $enabled = true;
+    // @TODO (SS6 upgrade) the $enabled property was replaced by the is_enabled config in SS6
+    private static bool $is_enabled = true;
+
+    protected ?PolyOutput $polyOutput = null;
 
     protected string $userNameOldDB;
     protected string $passwordOldDB;
@@ -99,10 +105,14 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
 
     private static array $always_replace = [];
 
-    /**
-     */
-    public function run($request)
+    public function getOptions(): array
     {
+        return [];
+    }
+
+    protected function execute(InputInterface $input, PolyOutput $output): int
+    {
+        $this->polyOutput = $output;
         $this->setDbConfigsFromEnv();
         $classes = (array) $this->Config()->get('classes_to_move');
         foreach ($classes as $class) {
@@ -115,6 +125,8 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
         foreach ($tableNames as $tableName) {
             $this->moveTable($tableName);
         }
+
+        return Command::SUCCESS;
     }
 
     protected function setDbConfigsFromEnv()
@@ -146,7 +158,7 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
     }
     protected function moveTable(string $tableName): void
     {
-        DB::alteration_message("Moving $tableName", 'created');
+        $this->polyOutput->writeln("Moving $tableName");
 
         if ($this->shouldSkipTable($tableName)) {
             return;
@@ -161,13 +173,13 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
             $commonFields = $this->findCommonFields($tableName);
 
             if (empty($commonFields)) {
-                DB::alteration_message("... No matching fields found between the old and new table for: $tableName", 'error');
+                $this->polyOutput->writeln("... No matching fields found between the old and new table for: $tableName");
                 return;
             }
 
             $rows = $this->fetchOldTableData($tableName, $commonFields);
             if (empty($rows)) {
-                DB::alteration_message('... No data found in the old table.', 'notice');
+                $this->polyOutput->writeln('... No data found in the old table.');
                 return;
             }
 
@@ -176,9 +188,9 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
 
             $count = $this->insertOrUpdateRowsIntoNewTable($tableName, $commonFields, $rows, $fieldTypes, $allowedEnumValues);
 
-            DB::alteration_message("... Moved $count rows successfully from $tableName", 'created');
+            $this->polyOutput->writeln("... Moved $count rows successfully from $tableName");
         } elseif (!$oldExists) {
-            echo "Table $tableName does not exist in the old database." . PHP_EOL;
+            $this->polyOutput->writeln("Table $tableName does not exist in the old database.");
         } elseif (!$newExists) {
             throw new Exception("Table $tableName does not exist in the new database.");
         }
@@ -188,7 +200,7 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
     {
         $tablesToSkip = $this->Config()->get('tables_to_skip');
         if (in_array($tableName, $tablesToSkip)) {
-            DB::alteration_message("... Skipping $tableName", 'notice');
+            $this->polyOutput->writeln("... Skipping $tableName");
             return true;
         }
         return false;
@@ -211,7 +223,7 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
         if (isset($fieldsToInclude[$tableName]) && is_array($fieldsToInclude[$tableName]) && count($fieldsToInclude[$tableName])) {
             $diff = array_diff($fieldsToInclude[$tableName], $commonFields);
             if (!empty($diff)) {
-                user_error("... Mismatch for fields to include for $tableName: " . implode(', ', $diff), E_USER_ERROR);
+                throw new \RuntimeException("... Mismatch for fields to include for $tableName: " . implode(', ', $diff));
             }
             $commonFields = array_intersect($commonFields, $fieldsToInclude[$tableName]);
         }
@@ -489,10 +501,7 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
             throw new Exception("Row count mismatch for `$tableName`. Old table: $oldRowCount rows, New table: $newRowCount rows.");
         }
 
-        DB::alteration_message(
-            "Row count verification passed for `$tableName`. Old table: $oldRowCount rows, New table: $newRowCount rows.",
-            'created'
-        );
+        $this->polyOutput->writeln("Row count verification passed for `$tableName`. Old table: $oldRowCount rows, New table: $newRowCount rows.");
         $this->checkSuccess($tableName);
     }
 
@@ -547,10 +556,10 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
     protected function truncateTable(string $tableName): bool
     {
         if ($this->updateRatherThanReplace($tableName)) {
-            DB::alteration_message("... Updating $tableName", 'error');
+            $this->polyOutput->writeln("... Updating $tableName");
             return true;
         }
-        DB::alteration_message("... Truncating $tableName", 'error');
+        $this->polyOutput->writeln("... Truncating $tableName");
         DB::query('TRUNCATE TABLE "' . $tableName . '"');
 
         return true;
