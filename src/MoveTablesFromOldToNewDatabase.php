@@ -223,7 +223,7 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
         if (isset($fieldsToInclude[$tableName]) && is_array($fieldsToInclude[$tableName]) && count($fieldsToInclude[$tableName])) {
             $diff = array_diff($fieldsToInclude[$tableName], $commonFields);
             if (!empty($diff)) {
-                user_error("... Mismatch for fields to include for $tableName: " . implode(', ', $diff), E_USER_ERROR);
+                throw new \RuntimeException("... Mismatch for fields to include for $tableName: " . implode(', ', $diff));
             }
             $commonFields = array_intersect($commonFields, $fieldsToInclude[$tableName]);
         }
