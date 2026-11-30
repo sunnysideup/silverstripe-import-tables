@@ -23,7 +23,6 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
 
     protected static string $commandName = 'move-tables-from-old-to-new-database';
 
-    // @TODO (SS6 upgrade) the $enabled property was replaced by the is_enabled config in SS6
     private static bool $is_enabled = true;
 
     protected ?PolyOutput $polyOutput = null;
@@ -511,7 +510,6 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
         }
 
         $this->polyOutput->writeln("Row count verification passed for `$tableName`. Old table: $oldRowCount rows, New table: $newRowCount rows.");
-        $this->checkSuccess($tableName);
     }
 
 
