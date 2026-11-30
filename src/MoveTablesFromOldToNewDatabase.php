@@ -2,11 +2,11 @@
 
 namespace Sunnysideup\ImportTables;
 
+use RuntimeException;
 use Exception;
 use mysqli;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Environment;
-use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\BuildTask;
 use SilverStripe\PolyExecution\PolyOutput;
 use Symfony\Component\Console\Command\Command;
@@ -23,18 +23,24 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
 
     protected static string $commandName = 'move-tables-from-old-to-new-database';
 
-    // @TODO (SS6 upgrade) the $enabled property was replaced by the is_enabled config in SS6
     private static bool $is_enabled = true;
 
     protected ?PolyOutput $polyOutput = null;
 
     protected string $userNameOldDB;
+
     protected string $passwordOldDB;
+
     protected string $databaseNameOldDB;
+
     protected string $databaseHostOldDB;
+
     protected string $userNameNewDB;
+
     protected string $passwordNewDB;
+
     protected string $databaseNameNewDB;
+
     protected string $databaseHostNewDB;
 
     private static array $classes_to_move = [];
@@ -156,6 +162,7 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
             ');
         }
     }
+
     protected function moveTable(string $tableName): void
     {
         $this->polyOutput->writeln("Moving $tableName");
@@ -172,13 +179,13 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
 
             $commonFields = $this->findCommonFields($tableName);
 
-            if (empty($commonFields)) {
+            if ($commonFields === []) {
                 $this->polyOutput->writeln("... No matching fields found between the old and new table for: $tableName");
                 return;
             }
 
             $rows = $this->fetchOldTableData($tableName, $commonFields);
-            if (empty($rows)) {
+            if ($rows === []) {
                 $this->polyOutput->writeln('... No data found in the old table.');
                 return;
             }
@@ -222,8 +229,8 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
         $commonFields = array_intersect($oldFields, $newFields);
         if (isset($fieldsToInclude[$tableName]) && is_array($fieldsToInclude[$tableName]) && count($fieldsToInclude[$tableName])) {
             $diff = array_diff($fieldsToInclude[$tableName], $commonFields);
-            if (!empty($diff)) {
-                throw new \RuntimeException("... Mismatch for fields to include for $tableName: " . implode(', ', $diff));
+            if ($diff !== []) {
+                throw new RuntimeException("... Mismatch for fields to include for $tableName: " . implode(', ', $diff));
             }
             $commonFields = array_intersect($commonFields, $fieldsToInclude[$tableName]);
         }
@@ -301,6 +308,7 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
 
         return [];
     }
+
     protected function insertOrUpdateRowsIntoNewTable(
         string $tableName,
         array $commonFields,
@@ -415,7 +423,7 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
                         $refs[$i] = &$val;
                     }
                     array_unshift($refs, $updateTypes);
-                    call_user_func_array([$stmt, 'bind_param'], $refs);
+                    $stmt->bind_param(...$refs);
                 } else {
                     // --- Build and execute INSERT statement ---
                     $placeholders = implode(
@@ -435,7 +443,7 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
                         $refs[$i] = &$val;
                     }
                     array_unshift($refs, $types);
-                    call_user_func_array([$stmt, 'bind_param'], $refs);
+                    $stmt->bind_param(...$refs);
                 }
 
                 // Execute the prepared statement
@@ -448,11 +456,11 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
 
             // Commit all changes if every row succeeded
             $db->commit();
-        } catch (Exception $e) {
+        } catch (Exception $exception) {
             // Rollback on any error
             $db->rollback();
             $db->close();
-            throw $e;
+            throw $exception;
         }
 
         // Close connection and return processed count
@@ -502,7 +510,6 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
         }
 
         $this->polyOutput->writeln("Row count verification passed for `$tableName`. Old table: $oldRowCount rows, New table: $newRowCount rows.");
-        $this->checkSuccess($tableName);
     }
 
 
@@ -611,14 +618,11 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
 
     protected function getDbConfig(string $oldOrNew)
     {
-        switch ($oldOrNew) {
-            case 'old':
-                return [$this->databaseHostOldDB, $this->userNameOldDB, $this->passwordOldDB, $this->databaseNameOldDB];
-            case 'new':
-                return [$this->databaseHostNewDB, $this->userNameNewDB, $this->passwordNewDB, $this->databaseNameNewDB];
-            default:
-                throw new Exception('Invalid argument. Use "old" or "new".');
-        }
+        return match ($oldOrNew) {
+            'old' => [$this->databaseHostOldDB, $this->userNameOldDB, $this->passwordOldDB, $this->databaseNameOldDB],
+            'new' => [$this->databaseHostNewDB, $this->userNameNewDB, $this->passwordNewDB, $this->databaseNameNewDB],
+            default => throw new Exception('Invalid argument. Use "old" or "new".'),
+        };
     }
 
     protected function updateRatherThanReplace(string $tableName): bool
@@ -627,15 +631,9 @@ class MoveTablesFromOldToNewDatabase extends BuildTask
         $alwaysUpdate = $this->Config()->get('always_update');
         $alwaysReplace = $this->Config()->get('always_replace');
         if ($generallyUpdate) {
-            if (!empty($alwaysReplace) && in_array($tableName, $alwaysReplace)) {
-                return false;
-            }
-            return true;
+            return empty($alwaysReplace) || !in_array($tableName, $alwaysReplace);
         }
-        if (in_array($tableName, $alwaysUpdate)) {
-            return true;
-        }
-        return false;
+        return in_array($tableName, $alwaysUpdate);
     }
 
     protected function getTablesForClassName(string $className): array
